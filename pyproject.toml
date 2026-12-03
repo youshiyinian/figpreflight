@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "figpreflight"
-version = "0.1.0"
-description = "Local raster image resolution checks for submission PDFs"
+version = "0.2.0"
+description = "Local manuscript history and submission PDF preflight"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -20,7 +20,8 @@ test = ["reportlab>=4"]
 figpreflight = "figpreflight.cli:main"
 
 [project.gui-scripts]
-figpreflight-gui = "figpreflight.gui:launch"
+figpreflight-gui = "figpreflight.paper_gui:launch"
+figpreflight-pdf-gui = "figpreflight.gui:launch"
 
 [tool.setuptools.packages.find]
 where = ["src"]

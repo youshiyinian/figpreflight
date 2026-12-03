@@ -1,36 +1,57 @@
-# FigPreflight
+# FigPreflight：本地论文版本管理
 
-FigPreflight 在本地检查 Word 等软件导出的投稿 PDF。它找出低于指定分辨率的位图，给出所在页、实际像素、横纵有效 PPI，以及保持当前排版尺寸时需要的最低像素数。稿件不会上传。
+用版本而不是文件名管理初稿、导师修改、投稿和返修。将稿件、图表、参考文献、答复和投稿 PDF 放在同一个专用目录，保存时写一句说明。后续可以对比、标记投稿版，并把旧版本恢复到单独的文件夹。**不会上传稿件，也不要求安装 Git。**
 
-FigPreflight is a local raster-image resolution checker for submission PDFs. It reports the page, effective PPI, and minimum replacement dimensions at the current print size. The desktop interface is currently in Chinese; the CLI is in English.
+## 快速开始（Windows / macOS / Linux）
 
-## 使用
-
-需要 Python 3.10 或以上。桌面版还需要 Python 的 Tk 支持（Windows 官方安装器默认包含）。
-
-```sh
-python -m pip install ".[gui]"
-figpreflight gui
-```
-
-将投稿 PDF 拖入窗口或点击「打开 PDF」，即可查看低于阈值的图片。点选一行显示页面局部预览；勾选「显示全部位图」可查看其他图片。修改 PPI 后点击「检查」重新计算。默认 `300 PPI` 是筛查阈值，不代表期刊要求。
-
-仓库中的示例 `examples/sample-submission.pdf` 由合成图片生成，经过 WPS 文字导出，不含真实稿件。它有两张按 4 英寸宽排版的位图，分别为 450 和 120 PPI。
-
-只用命令行时，可不安装 GUI 扩展：
+需要 Python 3.10 或以上。桌面版依赖 Python 自带的 Tk 支持；仅使用命令行不需要 Tk。
 
 ```sh
 python -m pip install .
-figpreflight check examples/sample-submission.pdf --ppi 300
-figpreflight check "submission.pdf" --ppi 300 --all
+figpreflight gui
 ```
 
-```text
-1 page(s), 2 raster placement(s), 1 below 300 PPI
-LOW  page 1, image 2: 120.0 x 120.0 PPI (480 x 240 px); needs 1200 x 600 px at this size
+1. **打开论文文件夹**，首次选择初始化，然后保存「初稿」。
+2. 在 Word 或其他编辑器里修改并保存文件。点**看未保存修改**，确认差异后写一句修改说明，再保存一版。
+3. 选中两版可比较。定稿后可添加 `submission-v1` 等里程碑。把导出的 PDF 一起保存，再从该版本运行图片预检。
+4. 用**恢复到新目录**取出任一历史版本，当前稿件不受影响。用**备份历史**把历史另存到其他目录或磁盘。
+
+Word 比较显示 `.docx` 主文档段落文字，包含表格里的段落，不比较排版、批注、页眉、图片或修订标记本身。Markdown、LaTeX、BibTeX 和常见 UTF-8 文本显示逐行差异；PDF、图片和其他二进制文件显示文件级新增、修改或删除。恢复会保留这些文件的原始字节。
+
+## 命令行
+
+在稿件目录内运行以下命令；也可以在 `paper` 后加 `--project 路径`。
+
+```sh
+figpreflight paper init
+figpreflight paper save -m "初稿"
+figpreflight paper status
+figpreflight paper diff
+figpreflight paper save -m "返修：重写实验结果"
+figpreflight paper log
+figpreflight paper tag submission-v1
+figpreflight paper diff 旧版本号 submission-v1
+figpreflight paper preflight submission-v1 submission.pdf --ppi 300
+figpreflight paper restore submission-v1 ../submission-v1-copy
+figpreflight paper backup ../figpreflight-history.sqlite3
 ```
 
-退出码 `0` 表示没有低于阈值的位图（也可能没有位图），`1` 表示有低于阈值的位图，`2` 表示输入或检查错误。
+- 状态和差异中的 `A/M/D` 分别表示新增、修改、删除；`latest` 是最新版，`work` 是当前文件。版本也可用唯一的 ID 前缀指定。
+- 默认跟踪专用目录里的普通文件和子目录，排除本工具元数据、Git 元数据、常见缓存、Word/WPS 锁文件、链接和部分临时文件。不要把桌面或整个用户目录设为稿件目录。请在编辑器完成保存后再创建快照。
+- `.figpreflight/history.sqlite3` 是本地历史，按内容去重。历史包含旧稿乃至后来删除的文件，备份应与论文一样妥善保存。若要从历史备份恢复，在原目录未被其他进程使用时，把备份复制为一个新目录中的 `.figpreflight/history.sqlite3`，打开该目录或在其中运行 `paper log` 即可读取历史；随后可用 `restore` 导出稿件。
+- 这是单人、线性的本地历史：暂不提供多端同步、版本分支、多人合并或 Word 格式级比较。建议把备份另存到独立磁盘或受保护的位置。一直在变的视频和大型数据文件更适合独立归档，当前快照按文件读取到内存。
+- 恢复目录必须不存在、位于当前论文目录外，且其父目录已存在；恢复中若磁盘写入失败，原稿仍不变，目标目录可能留有部分文件，请换一个新目标重试。
+
+## 投稿 PDF 图片预检
+
+也可以单独检查尚未保存入版本的 PDF：
+
+```sh
+figpreflight pdf-gui
+figpreflight check examples/sample-submission.pdf --ppi 300 --all
+```
+
+PDF 检查按版面实际尺寸计算有效 PPI，而不是看源图的 DPI 标签。默认 300 PPI 是筛查阈值，不代表期刊要求。独立 PDF 窗口如需拖放，使用 `python -m pip install ".[gui]"`。WPS 导出的合成示例包含两张 450 和 120 PPI 的图片。命令行退出码 0 表示没有低于阈值的位图（也可能没有位图），1 表示有低于阈值的位图，2 表示操作失败。
 
 ## 如何解读
 

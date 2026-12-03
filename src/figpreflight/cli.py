@@ -14,10 +14,20 @@ def main(argv=None):
     check.add_argument("pdf", type=Path)
     check.add_argument("--ppi", type=parse_threshold, default=300, help="minimum PPI (default: 300)")
     check.add_argument("--all", action="store_true", help="also show images at or above the threshold")
-    commands.add_parser("gui", help="open the desktop window")
+    commands.add_parser("gui", help="open the manuscript history desktop")
+    commands.add_parser("pdf-gui", help="open the standalone PDF checker")
+    from .paper_cli import configure
+    configure(commands.add_parser("paper", help="version a manuscript folder"))
     args = parser.parse_args(argv)
 
+    if args.command == "paper":
+        from .paper_cli import run
+        return run(args)
     if args.command == "gui":
+        from .paper_gui import launch
+        launch()
+        return 0
+    if args.command == "pdf-gui":
         from .gui import launch
 
         launch()
@@ -29,6 +39,10 @@ def main(argv=None):
         print(f"Cannot check PDF: {error}", file=sys.stderr)
         return 2
 
+    return print_report(report, args.all)
+
+
+def print_report(report, show_all=False):
     warnings = report.warnings
     print(
         f"{report.pages} page(s), {len(report.images)} raster placement(s), "
@@ -36,7 +50,7 @@ def main(argv=None):
     )
     if not report.images:
         print("No raster images detected; vector artwork was not checked.")
-    for image in report.images if args.all else warnings:
+    for image in report.images if show_all else warnings:
         x, y = image.ppi
         low = min(x, y) < report.threshold
         width, height = image.pixels

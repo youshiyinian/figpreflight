@@ -4,3 +4,6 @@ __pycache__/
 build/
 dist/
 .demo/
+
+# Local manuscript snapshots can contain private files.
+.figpreflight/

@@ -1,0 +1,84 @@
+"""Command line interface for local manuscript history."""
+from pathlib import Path
+import sqlite3
+import sys
+
+from pypdfium2 import PdfiumError
+
+from .core import parse_threshold
+from .history import HistoryError, Project
+from .paper import describe_changes, preflight
+
+
+def configure(parser):
+    parser.add_argument("--project", default=Path.cwd(), type=Path, help="manuscript folder or a subfolder")
+    commands = parser.add_subparsers(dest="paper_command", required=True)
+    commands.add_parser("init", help="initialize an existing folder")
+    save = commands.add_parser("save", help="save a snapshot")
+    save.add_argument("-m", "--message", required=True)
+    commands.add_parser("log", help="show revision history")
+    commands.add_parser("status", help="compare current files with the latest snapshot")
+    diff = commands.add_parser("diff", help="compare saved revisions or current files")
+    diff.add_argument("before", nargs="?", default="latest")
+    diff.add_argument("after", nargs="?", default="work")
+    diff.add_argument("--summary", action="store_true")
+    restore = commands.add_parser("restore", help="recover into a new folder without overwriting")
+    restore.add_argument("version")
+    restore.add_argument("destination", type=Path)
+    tag = commands.add_parser("tag", help="name a milestone without changing its contents")
+    tag.add_argument("name")
+    tag.add_argument("version", nargs="?", default="latest")
+    check = commands.add_parser("preflight", help="check an exact PDF in a saved snapshot")
+    check.add_argument("version")
+    check.add_argument("pdf")
+    check.add_argument("--ppi", type=parse_threshold, default=300)
+    backup = commands.add_parser("backup", help="copy history to a new SQLite file")
+    backup.add_argument("destination", type=Path)
+
+
+def run(args):
+    action = args.paper_command
+    try:
+        if action == "init":
+            project = Project.init(args.project)
+            print(f"Manuscript history initialized: {project.root}")
+            return 0
+        project = Project.find(args.project)
+        if action == "save":
+            print(f"Saved {project.save(args.message)[:12]}")
+        elif action == "log":
+            entries = project.log()
+            if not entries:
+                print("No versions saved.")
+            for v in entries:
+                tags = f" [{v['tags']}]" if v["tags"] else ""
+                print(f"{v['id'][:12]}  {v['date']}{tags}  {v['message']}")
+        elif action in {"status", "diff"}:
+            if action == "status" and not project.log():
+                print("No saved version yet. Save the first snapshot to start tracking changes.")
+                return 0
+            before = getattr(args, "before", "latest")
+            after = getattr(args, "after", "work")
+            detail = action == "diff" and not args.summary
+            found = False
+            for line in describe_changes(project, before, after, detail):
+                found = True
+                print(line)
+            if not found:
+                print("No differences.")
+        elif action == "restore":
+            print(f"Restored files to: {project.restore(args.version, args.destination)}")
+        elif action == "tag":
+            project.tag(args.name, args.version)
+            print(f"Milestone: {args.name}")
+        elif action == "backup":
+            print(f"History backed up to: {project.backup(args.destination)}")
+        elif action == "preflight":
+            report = preflight(project, args.version, args.pdf, args.ppi)
+            from .cli import print_report
+
+            return print_report(report)
+    except (OSError, sqlite3.Error, HistoryError, PdfiumError, ValueError) as error:
+        print(f"Cannot complete manuscript operation: {error}", file=sys.stderr)
+        return 2
+    return 0
