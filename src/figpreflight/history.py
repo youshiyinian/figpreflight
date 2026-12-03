@@ -8,10 +8,14 @@ from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 STORE = ".figpreflight"
 DB = "history.sqlite3"
 SKIP = {STORE, ".git", ".hg", ".svn", ".venv", "__pycache__", "node_modules", ".DS_Store", "Thumbs.db", "desktop.ini"}
+_WINDOWS_DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in "123456789¹²³"
+}
 TAG = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,63}\Z")
 
 
@@ -228,6 +232,51 @@ class Project:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open("xb") as f:
                     f.write(self._blob(con, key))
+        return destination
+
+    def export_zip(self, ref, destination, names=None):
+        """Export only selected files from a pinned version, never the workspace."""
+        destination = Path(destination).absolute()
+        if destination.suffix.lower() != ".zip":
+            raise HistoryError("Choose a destination ending in .zip.")
+        if destination.resolve().is_relative_to(self.root):
+            raise HistoryError("Export the ZIP outside the manuscript project.")
+        with self.connect() as con:
+            row = self._resolve(con, ref)
+            manifest = json.loads(row["manifest"])
+            chosen = sorted(manifest) if names is None else sorted(set(names))
+            if not chosen:
+                raise HistoryError("Select at least one file to export.")
+            # Validate before creating any output, including Windows extraction portability.
+            paths = {}
+            file_keys = set()
+            for name in chosen:
+                path = _safe_name(name)
+                if name not in manifest:
+                    raise HistoryError(f"File not found in version {ref}: {name}")
+                for index, part in enumerate(path.parts, 1):
+                    if (part.endswith((" ", ".")) or any(ord(c) < 32 or c in '<>"|?*' for c in part)
+                            or part.split(".")[0].rstrip().upper() in _WINDOWS_DEVICE_NAMES):
+                        raise HistoryError(f"File name is not portable on Windows: {name}")
+                    prefix = "/".join(path.parts[:index])
+                    key = prefix.casefold()
+                    if paths.setdefault(key, prefix) != prefix or key in file_keys:
+                        raise HistoryError(f"Case-insensitive path conflict: {name}")
+                file_keys.add(name.casefold())
+            stamp = datetime.fromisoformat(row["date"])
+            date = tuple(stamp.utctimetuple()[:6])
+            stream = destination.open("xb")
+            try:
+                with stream, ZipFile(stream, "w", allowZip64=True) as archive:
+                    for name in chosen:
+                        info = ZipInfo(name, date_time=date)
+                        info.compress_type = ZIP_DEFLATED
+                        info.create_system = 3
+                        info.external_attr = 0o100644 << 16
+                        archive.writestr(info, self._blob(con, manifest[name]))
+            except Exception:
+                destination.unlink(missing_ok=True)
+                raise
         return destination
 
     def backup(self, path):

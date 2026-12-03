@@ -32,6 +32,12 @@ def configure(parser):
     check.add_argument("version")
     check.add_argument("pdf")
     check.add_argument("--ppi", type=parse_threshold, default=300)
+    bundle = commands.add_parser("export", help="export selected files of a saved version as ZIP")
+    bundle.add_argument("version")
+    bundle.add_argument("destination", type=Path)
+    selection = bundle.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--files", nargs="+", metavar="PATH", help="paths relative to manuscript folder")
+    selection.add_argument("--all", action="store_true", help="include all files in the selected snapshot")
     backup = commands.add_parser("backup", help="copy history to a new SQLite file")
     backup.add_argument("destination", type=Path)
 
@@ -71,6 +77,8 @@ def run(args):
         elif action == "tag":
             project.tag(args.name, args.version)
             print(f"Milestone: {args.name}")
+        elif action == "export":
+            print(f"Exported ZIP: {project.export_zip(args.version, args.destination, args.files)}")
         elif action == "backup":
             print(f"History backed up to: {project.backup(args.destination)}")
         elif action == "preflight":

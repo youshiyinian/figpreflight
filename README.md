@@ -14,7 +14,8 @@ figpreflight gui
 1. **打开论文文件夹**，首次选择初始化，然后保存「初稿」。
 2. 在 Word 或其他编辑器里修改并保存文件。点**看未保存修改**，确认差异后写一句修改说明，再保存一版。
 3. 选中两版可比较。定稿后可添加 `submission-v1` 等里程碑。把导出的 PDF 一起保存，再从该版本运行图片预检。
-4. 用**恢复到新目录**取出任一历史版本，当前稿件不受影响。用**备份历史**把历史另存到其他目录或磁盘。
+4. 选中投稿版，点**导出投稿 ZIP**，只选择要交的稿件、图表和附件。不要把内部笔记、盲审不允许的身份信息或无关文件选进去。
+5. 用**恢复到新目录**取出任一历史版本，当前稿件不受影响。用**备份历史**把历史另存到其他目录或磁盘。
 
 Word 比较显示 `.docx` 主文档段落文字，包含表格里的段落，不比较排版、批注、页眉、图片或修订标记本身。Markdown、LaTeX、BibTeX 和常见 UTF-8 文本显示逐行差异；PDF、图片和其他二进制文件显示文件级新增、修改或删除。恢复会保留这些文件的原始字节。
 
@@ -32,6 +33,7 @@ figpreflight paper log
 figpreflight paper tag submission-v1
 figpreflight paper diff 旧版本号 submission-v1
 figpreflight paper preflight submission-v1 submission.pdf --ppi 300
+figpreflight paper export submission-v1 ../submission.zip --files submission.pdf "图/fig1.png"
 figpreflight paper restore submission-v1 ../submission-v1-copy
 figpreflight paper backup ../figpreflight-history.sqlite3
 ```
@@ -40,6 +42,7 @@ figpreflight paper backup ../figpreflight-history.sqlite3
 - 默认跟踪专用目录里的普通文件和子目录，排除本工具元数据、Git 元数据、常见缓存、Word/WPS 锁文件、链接和部分临时文件。不要把桌面或整个用户目录设为稿件目录。请在编辑器完成保存后再创建快照。
 - `.figpreflight/history.sqlite3` 是本地历史，按内容去重。历史包含旧稿乃至后来删除的文件，备份应与论文一样妥善保存。若要从历史备份恢复，在原目录未被其他进程使用时，把备份复制为一个新目录中的 `.figpreflight/history.sqlite3`，打开该目录或在其中运行 `paper log` 即可读取历史；随后可用 `restore` 导出稿件。
 - 这是单人、线性的本地历史：暂不提供多端同步、版本分支、多人合并或 Word 格式级比较。建议把备份另存到独立磁盘或受保护的位置。一直在变的视频和大型数据文件更适合独立归档，当前快照按文件读取到内存。
+- ZIP 固定读取选定历史版本，不打包后续工作区修改、软件历史或额外清单。可用 `--all` 导出该版本的全部快照文件；目标 ZIP 必须在论文目录外且不能已存在。
 - 恢复目录必须不存在、位于当前论文目录外，且其父目录已存在；恢复中若磁盘写入失败，原稿仍不变，目标目录可能留有部分文件，请换一个新目标重试。
 
 ## 投稿 PDF 图片预检

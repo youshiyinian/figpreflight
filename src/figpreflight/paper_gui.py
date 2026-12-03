@@ -28,7 +28,7 @@ class ManuscriptWindow:
         self.buttons = []
         root.title("FigPreflight · 论文版本管理")
         root.geometry("1050x660")
-        root.minsize(925, 480)
+        root.minsize(800, 520)
         root.protocol("WM_DELETE_WINDOW", self.close)
         shell = ttk.Frame(root, padding=12)
         shell.pack(fill="both", expand=True)
@@ -40,11 +40,14 @@ class ManuscriptWindow:
         for text, fn in (
             ("保存版本", self.save), ("看未保存修改", self.status),
             ("比较所选两版", self.compare), ("添加里程碑", self.tag),
-            ("恢复到新目录", self.restore), ("检查版本中的 PDF", self.check),
-            ("备份历史", self.backup),
+            ("恢复到新目录", self.restore),
         ):
             self.add_button(bar, text, fn, needs_project=True).pack(side="left", padx=(0, 4))
-        self.add_button(bar, "检查普通 PDF", self.open_pdf).pack(side="right")
+        actions = ttk.Frame(shell)
+        actions.pack(fill="x", pady=(0, 8))
+        for title, fn in (("导出投稿 ZIP", self.export), ("检查版本中的 PDF", self.check), ("备份历史", self.backup)):
+            self.add_button(actions, title, fn, needs_project=True).pack(side="left", padx=(0, 4))
+        self.add_button(actions, "检查普通 PDF", self.open_pdf).pack(side="right")
         pane = ttk.Panedwindow(shell, orient="vertical")
         pane.pack(fill="both", expand=True)
         table = ttk.Frame(pane)
@@ -270,6 +273,75 @@ class ManuscriptWindow:
             lines.append(f"第 {img.page} 页，位图 {img.index}：{x:.1f} × {y:.1f} PPI；"
                          f"按当前版面至少需要 {w} × {h} 像素。")
         self.show(lines)
+
+    def export(self):
+        version = self.selected()
+        if version:
+            self.perform(lambda: self.project.files(version), lambda names: self.choose_bundle(version, names))
+
+    def choose_bundle(self, version, names):
+        if not names:
+            self.show(["这个历史版本没有可以导出的文件。"])
+            return
+        window = tk.Toplevel(self.root)
+        window.title("导出投稿 ZIP · " + version[:12])
+        window.transient(self.root)
+        window.grab_set()
+        box = ttk.Frame(window, padding=12)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text="用 Ctrl 或 Shift 选择要提交的文件。ZIP 不包含历史记录。",
+                  wraplength=510).pack(anchor="w", pady=(0, 8))
+        area = ttk.Frame(box)
+        area.pack(fill="both", expand=True)
+        items = tk.Listbox(area, selectmode="extended", exportselection=False, width=66, height=14)
+        vertical = ttk.Scrollbar(area, command=items.yview)
+        horizontal = ttk.Scrollbar(area, orient="horizontal", command=items.xview)
+        items.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        items.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        area.columnconfigure(0, weight=1)
+        area.rowconfigure(0, weight=1)
+        for name in names:
+            items.insert("end", name)
+        row = ttk.Frame(box)
+        row.pack(fill="x", pady=(8, 0))
+        count = tk.StringVar(value="已选 0 项")
+        ttk.Label(row, textvariable=count).pack(side="left", padx=(0, 8))
+
+        def recount(*_):
+            size = len(items.curselection())
+            count.set(f"已选 {size} / {len(names)} 项")
+            submit_button.state(["!disabled" if size else "disabled"])
+
+        def mark_all():
+            items.selection_set(0, "end")
+            recount()
+
+        def clear():
+            items.selection_clear(0, "end")
+            recount()
+
+        def submit():
+            chosen = tuple(names[i] for i in items.curselection())
+            if not chosen:
+                return
+            path = filedialog.asksaveasfilename(
+                parent=window, defaultextension=".zip", initialdir=self.project.root.parent,
+                initialfile=f"{self.project.root.name}-{version[:8]}.zip",
+                filetypes=[("ZIP", "*.zip")])
+            if path:
+                window.destroy()
+                self.perform(lambda: self.project.export_zip(version, path, chosen),
+                             lambda result: self.show([f"已导出 {len(chosen)} 个文件：{result}", "稿件和历史未修改。"]))
+
+        ttk.Button(row, text="全选", command=mark_all).pack(side="left")
+        ttk.Button(row, text="清空", command=clear).pack(side="left", padx=4)
+        submit_button = ttk.Button(row, text="导出所选文件", command=submit)
+        submit_button.pack(side="right")
+        items.bind("<<ListboxSelect>>", recount)
+        recount()
+        items.focus_set()
 
     def backup(self):
         path = filedialog.asksaveasfilename(parent=self.root, defaultextension=".sqlite3",
