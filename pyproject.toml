@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "figpreflight"
+version = "0.1.0"
+description = "Local raster image resolution checks for submission PDFs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["pypdfium2>=5.13,<6", "Pillow>=10"]
+
+[project.optional-dependencies]
+gui = ["tkinterdnd2>=0.4.3,<0.5"]
+test = ["reportlab>=4"]
+
+[project.scripts]
+figpreflight = "figpreflight.cli:main"
+
+[project.gui-scripts]
+figpreflight-gui = "figpreflight.gui:launch"
+
+[tool.setuptools.packages.find]
+where = ["src"]
