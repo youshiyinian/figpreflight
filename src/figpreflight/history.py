@@ -240,6 +240,13 @@ class Project:
             raise HistoryError("Snapshot data is missing or damaged.")
         return row["data"]
 
+    def revision_info(self, *refs):
+        """Resolve aliases together and expose only version identifiers and times."""
+        with self.connect() as con:
+            con.execute("BEGIN")
+            rows = (self._resolve(con, ref) for ref in refs)
+            return tuple({"id": row["id"], "date": row["date"]} for row in rows)
+
     def files(self, ref):
         with self.connect() as con:
             return tuple(json.loads(self._resolve(con, ref)["manifest"]))

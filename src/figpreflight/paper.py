@@ -50,27 +50,33 @@ def _lines(data, suffix):
     return data.decode("utf-8-sig").splitlines()
 
 
+def diff_details(name, old, new, before, after, display_name=None, *, chinese=False):
+    suffix = Path(name).suffix.lower()
+    if suffix not in TEXT | {".docx"}:
+        yield "二进制文件已变更，不展示正文差异。" if chinese else "   Binary file: content differs; no text preview."
+        return
+    label = name if display_name is None else display_name
+    try:
+        lines = unified_diff(_lines(old, suffix), _lines(new, suffix),
+                             fromfile=f"{before}/{label}", tofile=f"{after}/{label}", lineterm="")
+        line = next(lines, None)
+        if line is None:
+            yield ("主文档文字未变；排版、图片或其他内容可能有改动。" if chinese
+                   else "   Main text unchanged; formatting, media, markup or other content may differ.")
+        else:
+            yield line
+            yield from lines
+    except (ValueError, BadZipFile, KeyError, RuntimeError, NotImplementedError, ElementTree.ParseError):
+        yield ("无法生成文本差异；仍保留文件变动记录。" if chinese
+               else "   Text preview unavailable; file change is still recorded.")
+
+
 def describe_changes(project, before="latest", after="work", detail=False, short_labels=False):
     left, right = (before[:12], after[:12]) if short_labels else (before, after)
     for kind, name, old, new in project.changes(before, after, detail):
         yield f"{kind}  {name}"
-        if not detail:
-            continue
-        suffix = Path(name).suffix.lower()
-        if suffix not in TEXT | {".docx"}:
-            yield "   Binary file: content differs; no text preview."
-            continue
-        try:
-            lines = unified_diff(_lines(old, suffix), _lines(new, suffix),
-                                 fromfile=f"{left}/{name}", tofile=f"{right}/{name}", lineterm="")
-            line = next(lines, None)
-            if line is None:
-                yield "   Main text unchanged; formatting, media, markup or other content may differ."
-            else:
-                yield line
-                yield from lines
-        except (ValueError, BadZipFile, KeyError, RuntimeError, NotImplementedError, ElementTree.ParseError):
-            yield "   Text preview unavailable; file change is still recorded."
+        if detail:
+            yield from diff_details(name, old, new, left, right)
 
 
 def preflight(project, ref, name, threshold=300):

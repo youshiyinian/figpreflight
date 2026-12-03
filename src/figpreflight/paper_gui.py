@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .history import HistoryError, Project
 from .paper import describe_changes, preflight
+from .revision_report import export_report
 
 
 def launch():
@@ -45,7 +46,8 @@ class ManuscriptWindow:
             self.add_button(bar, text, fn, needs_project=True).pack(side="left", padx=(0, 4))
         actions = ttk.Frame(shell)
         actions.pack(fill="x", pady=(0, 8))
-        for title, fn in (("导出投稿 ZIP", self.export), ("检查版本中的 PDF", self.check), ("备份历史", self.backup)):
+        for title, fn in (("导出投稿 ZIP", self.export), ("导出修订报告", self.report),
+                          ("检查版本中的 PDF", self.check), ("备份历史", self.backup)):
             self.add_button(actions, title, fn, needs_project=True).pack(side="left", padx=(0, 4))
         self.add_button(actions, "检查普通 PDF", self.open_pdf).pack(side="right")
         pane = ttk.Panedwindow(shell, orient="vertical")
@@ -209,13 +211,36 @@ class ManuscriptWindow:
             return
         self.changes("latest", "work")
 
-    def compare(self):
+    def selected_pair(self):
         selected = set(self.tree.selection())
         order = [v["id"] for v in reversed(self.versions) if v["id"] in selected]
         if len(order) != 2:
-            messagebox.showinfo("比较版本", "用 Ctrl 或 Shift 选中两个版本。", parent=self.root)
+            messagebox.showinfo("选择两个版本", "用 Ctrl 或 Shift 选中两个版本。", parent=self.root)
+            return None
+        return order
+
+    def compare(self):
+        pair = self.selected_pair()
+        if pair:
+            self.changes(*pair)
+
+    def report(self):
+        pair = self.selected_pair()
+        if not pair:
             return
-        self.changes(*order)
+        before, after = pair
+        include_text = messagebox.askyesno(
+            "是否包含稿件正文？",
+            "默认只写入文件名和版本信息。选择「是」将附上稿件正文差异。", default="no", parent=self.root)
+        path = filedialog.asksaveasfilename(
+            parent=self.root, defaultextension=".md", initialdir=self.project.root.parent,
+            initialfile=f"revision-{before[:8]}-{after[:8]}.md",
+            filetypes=[("Markdown", "*.md")])
+        if path:
+            self.perform(lambda: export_report(self.project, before, after, path, include_text),
+                         lambda result: self.show([f"已导出修订报告：{result}",
+                                                   "报告包含稿件正文差异。" if include_text
+                                                   else "报告未包含稿件正文或版本备注。"]))
 
     def changes(self, before, after):
         def work():

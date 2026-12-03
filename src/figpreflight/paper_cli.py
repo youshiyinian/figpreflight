@@ -8,6 +8,7 @@ from pypdfium2 import PdfiumError
 from .core import parse_threshold
 from .history import HistoryError, Project
 from .paper import describe_changes, preflight
+from .revision_report import export_report
 
 
 def configure(parser):
@@ -24,6 +25,11 @@ def configure(parser):
     diff.add_argument("before", nargs="?", default="latest")
     diff.add_argument("after", nargs="?", default="work")
     diff.add_argument("--summary", action="store_true")
+    report = commands.add_parser("report", help="export a Markdown report between two saved versions")
+    report.add_argument("before")
+    report.add_argument("after")
+    report.add_argument("destination", type=Path)
+    report.add_argument("--include-text", action="store_true", help="include manuscript text differences")
     restore = commands.add_parser("restore", help="recover into a new folder without overwriting")
     restore.add_argument("version")
     restore.add_argument("destination", type=Path)
@@ -77,6 +83,9 @@ def run(args):
                 print(line)
             if not found:
                 print("No differences.")
+        elif action == "report":
+            path = export_report(project, args.before, args.after, args.destination, args.include_text)
+            print(f"Exported revision report: {path}")
         elif action == "restore":
             print(f"Restored files to: {project.restore(args.version, args.destination)}")
         elif action == "tag":
