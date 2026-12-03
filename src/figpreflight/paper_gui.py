@@ -28,7 +28,7 @@ class ManuscriptWindow:
         self.buttons = []
         root.title("FigPreflight · 论文版本管理")
         root.geometry("1050x660")
-        root.minsize(800, 520)
+        root.minsize(865, 520)
         root.protocol("WM_DELETE_WINDOW", self.close)
         shell = ttk.Frame(root, padding=12)
         shell.pack(fill="both", expand=True)
@@ -38,7 +38,7 @@ class ManuscriptWindow:
         bar = ttk.Frame(shell)
         bar.pack(fill="x", pady=(0, 8))
         for text, fn in (
-            ("保存版本", self.save), ("看未保存修改", self.status),
+            ("保存全部", self.save), ("选择保存", self.save_selected), ("看未保存修改", self.status),
             ("比较所选两版", self.compare), ("添加里程碑", self.tag),
             ("恢复到新目录", self.restore),
         ):
@@ -154,7 +154,7 @@ class ManuscriptWindow:
         self.location.set(str(self.project.root))
         self.set_history(rows)
         self.show(["选中两个版本可对比。未选两个版本时，可用「看未保存修改」对比当前文件。"] if rows else
-                  ["还没有版本。请点「保存版本」，为第一版写一条修改说明。"])
+                  ["还没有版本。请点「保存全部」或「选择保存」，为第一版写一条修改说明。"])
         self.enable()
 
     def save(self):
@@ -169,9 +169,43 @@ class ManuscriptWindow:
                 self.show([f"已保存版本 {version[:12]}。"])
             self.perform(work, done)
 
+    def save_selected(self):
+        self.perform(self.project.pending, self.choose_changes)
+
+    def choose_changes(self, result):
+        base, rows = result
+        if not rows:
+            self.show(["没有未保存的文件改动。"])
+            return
+        labels = {"A": "新增", "M": "修改", "D": "删除"}
+
+        def save_at(paths):
+            message = simpledialog.askstring("保存所选修改", "给这次修改写一句说明：", parent=self.root)
+            if not message:
+                return
+            def work():
+                version = self.project.save(message, paths, expected_base=base,
+                                            expected_changes={name: kind for kind, name in rows})
+                return version, self.project.log()
+            def done(result):
+                version, versions = result
+                self.set_history(versions)
+                self.show([f"已保存版本 {version[:12]}。工作区文件未被修改。",
+                           "未选中的改动仍可在「看未保存修改」中查看。"])
+            self.perform(work, done)
+
+        self.choose_paths(
+            "选择要保存的文件改动",
+            "用 Ctrl 或 Shift 选择文件。选择「删除」只将删除记录进新版本，不操作工作区。",
+            tuple((name, f"{labels[kind]}  {name}") for kind, name in rows),
+            "保存所选修改", save_at,
+        )
+
     def status(self):
         if not self.versions:
-            self.show(["请先保存第一个版本。"])
+            self.perform(self.project.pending,
+                         lambda result: self.show([f"新增  {name}" for _, name in result[1]]
+                                                  or ["没有可保存的文件。"]))
             return
         self.changes("latest", "work")
 
@@ -283,14 +317,27 @@ class ManuscriptWindow:
         if not names:
             self.show(["这个历史版本没有可以导出的文件。"])
             return
+        def export_to(chosen):
+            path = filedialog.asksaveasfilename(
+                parent=self.root, defaultextension=".zip", initialdir=self.project.root.parent,
+                initialfile=f"{self.project.root.name}-{version[:8]}.zip",
+                filetypes=[("ZIP", "*.zip")])
+            if path:
+                self.perform(lambda: self.project.export_zip(version, path, chosen),
+                             lambda result: self.show([f"已导出 {len(chosen)} 个文件：{result}", "稿件和历史未修改。"]))
+
+        self.choose_paths("导出投稿 ZIP · " + version[:12],
+                          "用 Ctrl 或 Shift 选择要提交的文件。ZIP 不包含历史记录。",
+                          tuple((name, name) for name in names), "导出所选文件", export_to)
+
+    def choose_paths(self, title, guidance, choices, action, on_submit):
         window = tk.Toplevel(self.root)
-        window.title("导出投稿 ZIP · " + version[:12])
+        window.title(title)
         window.transient(self.root)
         window.grab_set()
         box = ttk.Frame(window, padding=12)
         box.pack(fill="both", expand=True)
-        ttk.Label(box, text="用 Ctrl 或 Shift 选择要提交的文件。ZIP 不包含历史记录。",
-                  wraplength=510).pack(anchor="w", pady=(0, 8))
+        ttk.Label(box, text=guidance, wraplength=510).pack(anchor="w", pady=(0, 8))
         area = ttk.Frame(box)
         area.pack(fill="both", expand=True)
         items = tk.Listbox(area, selectmode="extended", exportselection=False, width=66, height=14)
@@ -302,16 +349,16 @@ class ManuscriptWindow:
         horizontal.grid(row=1, column=0, sticky="ew")
         area.columnconfigure(0, weight=1)
         area.rowconfigure(0, weight=1)
-        for name in names:
-            items.insert("end", name)
+        for _, label in choices:
+            items.insert("end", label)
         row = ttk.Frame(box)
         row.pack(fill="x", pady=(8, 0))
-        count = tk.StringVar(value="已选 0 项")
+        count = tk.StringVar()
         ttk.Label(row, textvariable=count).pack(side="left", padx=(0, 8))
 
         def recount(*_):
             size = len(items.curselection())
-            count.set(f"已选 {size} / {len(names)} 项")
+            count.set(f"已选 {size} / {len(choices)} 项")
             submit_button.state(["!disabled" if size else "disabled"])
 
         def mark_all():
@@ -323,21 +370,14 @@ class ManuscriptWindow:
             recount()
 
         def submit():
-            chosen = tuple(names[i] for i in items.curselection())
-            if not chosen:
-                return
-            path = filedialog.asksaveasfilename(
-                parent=window, defaultextension=".zip", initialdir=self.project.root.parent,
-                initialfile=f"{self.project.root.name}-{version[:8]}.zip",
-                filetypes=[("ZIP", "*.zip")])
-            if path:
+            chosen = tuple(choices[i][0] for i in items.curselection())
+            if chosen:
                 window.destroy()
-                self.perform(lambda: self.project.export_zip(version, path, chosen),
-                             lambda result: self.show([f"已导出 {len(chosen)} 个文件：{result}", "稿件和历史未修改。"]))
+                on_submit(chosen)
 
         ttk.Button(row, text="全选", command=mark_all).pack(side="left")
         ttk.Button(row, text="清空", command=clear).pack(side="left", padx=4)
-        submit_button = ttk.Button(row, text="导出所选文件", command=submit)
+        submit_button = ttk.Button(row, text=action, command=submit)
         submit_button.pack(side="right")
         items.bind("<<ListboxSelect>>", recount)
         recount()

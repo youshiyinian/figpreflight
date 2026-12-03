@@ -11,9 +11,9 @@ python -m pip install .
 figpreflight gui
 ```
 
-1. **打开论文文件夹**，首次选择初始化，然后保存「初稿」。
-2. 在 Word 或其他编辑器里修改并保存文件。点**看未保存修改**，确认差异后写一句修改说明，再保存一版。
-3. 选中两版可比较。定稿后可添加 `submission-v1` 等里程碑。把导出的 PDF 一起保存，再从该版本运行图片预检。
+1. **打开论文文件夹**，首次选择初始化，然后用**保存全部**建立「初稿」。
+2. 在 Word 或其他编辑器里修改并保存文件。点**看未保存修改**，确认差异后写一句修改说明。用**选择保存**只保存改好的文件，其他文件的修改仍留在工作区。
+3. 选中两版可比较。定稿后可添加 `submission-v1` 等里程碑。把稿件和这次导出的 PDF 一起保存，再添加里程碑并从该版本运行图片预检。只保存 Word 改动不会自动更新历史版本中的 PDF。
 4. 选中投稿版，点**导出投稿 ZIP**，只选择要交的稿件、图表和附件。不要把内部笔记、盲审不允许的身份信息或无关文件选进去。
 5. 用**恢复到新目录**取出任一历史版本，当前稿件不受影响。用**备份历史**把历史另存到其他目录或磁盘。
 
@@ -28,7 +28,7 @@ figpreflight paper init
 figpreflight paper save -m "初稿"
 figpreflight paper status
 figpreflight paper diff
-figpreflight paper save -m "返修：重写实验结果"
+figpreflight paper save -m "返修：重写实验结果" --files "稿件.docx" "图/结果.png"
 figpreflight paper log
 figpreflight paper tag submission-v1
 figpreflight paper diff 旧版本号 submission-v1
@@ -38,6 +38,7 @@ figpreflight paper restore submission-v1 ../submission-v1-copy
 figpreflight paper backup ../figpreflight-history.sqlite3
 ```
 
+- 不加 `--files` 保存全目录快照；加了则只记录列出的新增、修改或删除。请传入相对于论文目录的文件路径，子目录用 `/`。未选文件保留上一版本的内容，不回写工作区。移动或重命名一个文件时，选中旧路径的删除和新路径的新增。
 - 状态和差异中的 `A/M/D` 分别表示新增、修改、删除；`latest` 是最新版，`work` 是当前文件。版本也可用唯一的 ID 前缀指定。
 - 默认跟踪专用目录里的普通文件和子目录，排除本工具元数据、Git 元数据、常见缓存、Word/WPS 锁文件、链接和部分临时文件。不要把桌面或整个用户目录设为稿件目录。请在编辑器完成保存后再创建快照。
 - `.figpreflight/history.sqlite3` 是本地历史，按内容去重。历史包含旧稿乃至后来删除的文件，备份应与论文一样妥善保存。若要从历史备份恢复，在原目录未被其他进程使用时，把备份复制为一个新目录中的 `.figpreflight/history.sqlite3`，打开该目录或在其中运行 `paper log` 即可读取历史；随后可用 `restore` 导出稿件。

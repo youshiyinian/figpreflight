@@ -16,6 +16,7 @@ SKIP = {STORE, ".git", ".hg", ".svn", ".venv", "__pycache__", "node_modules", ".
 _WINDOWS_DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
     f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in "123456789¹²³"
 }
+_ANY_BASE = object()
 TAG = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,63}\Z")
 
 
@@ -121,27 +122,79 @@ class Project:
         finally:
             con.close()
 
-    def save(self, message):
+    @staticmethod
+    def _latest(con):
+        return con.execute("SELECT id,manifest FROM versions ORDER BY seq DESC LIMIT 1").fetchone()
+
+    @staticmethod
+    def _read_current(name, path):
+        try:
+            before = path.stat()
+            data = path.read_bytes()
+            after = path.stat()
+        except FileNotFoundError as error:
+            raise HistoryError(f"File disappeared while reading: {name}. Refresh and retry.") from error
+        signature = lambda stat: (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        if signature(before) != signature(after) or len(data) != after.st_size:
+            raise HistoryError(f"File changed while reading: {name}. Save and close it, then retry.")
+        return data
+
+    def pending(self):
+        """Return the base revision and a file-level inventory of unsaved work."""
+        with self.connect() as con:
+            last = self._latest(con)
+        old = json.loads(last["manifest"]) if last else {}
+        current = dict(_scan(self.root))
+        rows = []
+        for name in sorted(old.keys() | current.keys()):
+            if name not in old:
+                rows.append(("A", name))
+            elif name not in current:
+                rows.append(("D", name))
+            elif sha256(self._read_current(name, current[name])).hexdigest() != old[name]:
+                rows.append(("M", name))
+        return (last["id"] if last else None), tuple(rows)
+
+    def save(self, message, names=None, *, expected_base=_ANY_BASE, expected_changes=None):
+        """Save the whole folder, or copy only selected per-file changes into a new version."""
         message = message.strip()
         if not message:
             raise HistoryError("Enter a version note.")
-        manifest = {}
+        selection = None if names is None else sorted(set(names))
+        if selection == []:
+            raise HistoryError("Select at least one changed file.")
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
-            last = con.execute("SELECT manifest FROM versions ORDER BY seq DESC LIMIT 1").fetchone()
-            for name, path in _scan(self.root):
-                before = path.stat()
-                data = path.read_bytes()
-                after = path.stat()
-                if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or len(data) != after.st_size:
-                    raise HistoryError(f"File changed while saving: {name}. Save and close it, then retry.")
+            last = self._latest(con)
+            if expected_base is not _ANY_BASE and (last["id"] if last else None) != expected_base:
+                raise HistoryError("Another version was saved. Refresh the selection and retry.")
+            old = json.loads(last["manifest"]) if last else {}
+            current = dict(_scan(self.root))
+            chosen = sorted(current) if selection is None else selection
+            manifest = {} if selection is None else old.copy()
+            for name in chosen:
+                _safe_name(name)
+                if name not in current:
+                    if name not in old:
+                        raise HistoryError(f"File not found in current files or latest version: {name}")
+                    if expected_changes is not None and expected_changes.get(name) != "D":
+                        raise HistoryError(f"File status changed: {name}. Refresh the selection and retry.")
+                    manifest.pop(name, None)
+                    continue
+                data = self._read_current(name, current[name])
                 key = sha256(data).hexdigest()
+                action = "A" if name not in old else ("M" if old[name] != key else None)
+                if expected_changes is not None and expected_changes.get(name) != action:
+                    raise HistoryError(f"File status changed: {name}. Refresh the selection and retry.")
                 manifest[name] = key
                 con.execute("INSERT OR IGNORE INTO blobs VALUES (?,?)", (key, data))
-            if last is None and not manifest:
+            if not last and not manifest:
                 raise HistoryError("There are no manuscript files to save.")
-            if last is not None and json.loads(last["manifest"]) == manifest:
+            if manifest == old:
                 raise HistoryError("No files changed since the latest version.")
+            for name in manifest:
+                if any(parent.as_posix() in manifest for parent in PurePosixPath(name).parents):
+                    raise HistoryError(f"File/folder conflict at {name}. Select both the old and new paths.")
             version = uuid4().hex
             stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
             con.execute("INSERT INTO versions(id,message,date,manifest) VALUES(?,?,?,?)",

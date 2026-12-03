@@ -16,6 +16,8 @@ def configure(parser):
     commands.add_parser("init", help="initialize an existing folder")
     save = commands.add_parser("save", help="save a snapshot")
     save.add_argument("-m", "--message", required=True)
+    save.add_argument("--files", nargs="+", metavar="PATH",
+                      help="save only these changed paths, including deletions")
     commands.add_parser("log", help="show revision history")
     commands.add_parser("status", help="compare current files with the latest snapshot")
     diff = commands.add_parser("diff", help="compare saved revisions or current files")
@@ -51,7 +53,7 @@ def run(args):
             return 0
         project = Project.find(args.project)
         if action == "save":
-            print(f"Saved {project.save(args.message)[:12]}")
+            print(f"Saved {project.save(args.message, args.files)[:12]}")
         elif action == "log":
             entries = project.log()
             if not entries:
@@ -59,13 +61,16 @@ def run(args):
             for v in entries:
                 tags = f" [{v['tags']}]" if v["tags"] else ""
                 print(f"{v['id'][:12]}  {v['date']}{tags}  {v['message']}")
-        elif action in {"status", "diff"}:
-            if action == "status" and not project.log():
-                print("No saved version yet. Save the first snapshot to start tracking changes.")
-                return 0
+        elif action == "status":
+            _, rows = project.pending()
+            if not rows:
+                print("No differences.")
+            for kind, name in rows:
+                print(f"{kind}  {name}")
+        elif action == "diff":
             before = getattr(args, "before", "latest")
             after = getattr(args, "after", "work")
-            detail = action == "diff" and not args.summary
+            detail = not args.summary
             found = False
             for line in describe_changes(project, before, after, detail):
                 found = True
