@@ -7,10 +7,10 @@ from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from .history import HistoryError
+from .office_math import MATH_ROOTS, STRICT_W, W, math_text
 
 TEXT = {".md", ".txt", ".tex", ".bib", ".csv", ".tsv", ".rst", ".json", ".yaml", ".yml", ".xml"}
 LIMIT = 8 * 1024 * 1024
-W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 def _word_lines(data):
@@ -22,19 +22,28 @@ def _word_lines(data):
     if b"<!DOCTYPE" in xml.upper():
         raise ValueError("unexpected XML document type")
     doc = ElementTree.fromstring(xml)
-    body = doc.find(W + "body")
+    ns = STRICT_W if doc.tag.startswith(STRICT_W) else W
+    body = doc.find(ns + "body")
     if body is None:
         raise ValueError("missing document body")
     lines = []
-    for p in body.iter(W + "p"):
+    for p in body.iter(ns + "p"):
         value = []
-        for child in p.iter():
-            if child.tag == W + "t":
+        todo = list(reversed(p))
+        while todo:
+            child = todo.pop()
+            if child.tag in {ns + "p", ns + "del", ns + "moveFrom"}:
+                continue
+            if child.tag in MATH_ROOTS:
+                value.append(f"⟦公式: {math_text(child)}⟧")
+            elif child.tag == ns + "t":
                 value.append(child.text or "")
-            elif child.tag == W + "tab":
+            elif child.tag == ns + "tab":
                 value.append("\t")
-            elif child.tag in (W + "br", W + "cr"):
+            elif child.tag in (ns + "br", ns + "cr"):
                 value.append("\n")
+            else:
+                todo.extend(reversed(child))
         flat = "".join(value)
         lines.extend(flat.split("\n"))
     return lines

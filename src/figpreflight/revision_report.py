@@ -38,7 +38,7 @@ def _header(out, older, newer, groups, include_text):
     if not include_text:
         out.write("仅列出文件变动，不包含稿件正文或版本备注。共享前请检查文件名。\n")
     else:
-        out.write("报告含稿件正文片段。共享前请检查内容。Word 只比较主文档段落文字，不比较排版、批注或图片。\n")
+        out.write("报告含稿件正文片段。共享前请检查内容。Word 比较主文档段落文字和原生公式的线性预览，不比较排版、批注或图片。\n")
     for kind, label in GROUPS:
         if groups[kind]:
             out.write(f"\n## {label}\n\n")
